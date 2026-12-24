@@ -27,12 +27,12 @@ class MainActivity : ComponentActivity() {
  inner class Bridge { @JavascriptInterface fun pickScreenshots(){ runOnUiThread { if(!busy) picker.launch("image/*") } } }
  private fun scan(uris:List<Uri>) {
   busy=true; web.evaluateJavascript("window.beginNativeOcr()",null)
-  val out=JSONObject(); val conflicts=mutableSetOf<String>(); var failures=0
+  val out=JSONObject(); val conflicts=mutableSetOf<String>(); var failures=0; val diagnostics=mutableListOf<String>()
   fun next(i:Int){
-   if(i==uris.size){ busy=false; out.put("warning", "Okunamayan görsel: $failures; çelişkili alan: ${conflicts.size}. Aynı maça ait olduğunu doğrulayın."); web.evaluateJavascript("window.applyNativeOcrJson(${JSONObject.quote(out.toString())})",null); return }
+   if(i==uris.size){ busy=false; out.put("diagnostics",diagnostics.joinToString("\n")); out.put("warning", "Okunamayan görsel: $failures; çelişkili alan: ${conflicts.size}. Aynı maça ait olduğunu doğrulayın."); web.evaluateJavascript("window.applyNativeOcrJson(${JSONObject.quote(out.toString())})",null); return }
    val image=try{InputImage.fromFilePath(this,uris[i])}catch(e:Exception){failures++; next(i+1); return}
    reader.process(image).addOnSuccessListener { result ->
-    val parsed=parse(result,image.width,image.height)
+    diagnostics.add(result.textBlocks.flatMap{it.lines}.joinToString("\n"){l-> "${l.boundingBox}: ${l.text}"}); val parsed=parse(result,image.width,image.height)
     for(key in parsed.keys()){ if(key in conflicts) continue; val value=parsed.get(key); if(out.has(key) && out.get(key)!=value){out.remove(key); conflicts.add(key)}else out.put(key,value) }
    }.addOnFailureListener { failures++ }.addOnCompleteListener { next(i+1) }
   }; next(0)
@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
   }
   val elements=lines.flatMap{it.elements}; val number=Regex("""^%?\s*\d+(?:[.,]\d+)?\s*%?$""")
   for(l in lines){
-   val t=norm(l.text); val key=when {
+   val t=norm(l.text).replace(Regex("""\b[5s][uü][t7]\b"""),"sut"); val key=when {
     (t.contains("duran top") && (t.contains("xg")||t.contains("beklenti"))) -> "setXg"
     t.contains("duran top") || t.contains("acik oyun") || t.contains("penaltı") -> continue
     t.contains("gol beklentisi") || t.trim()=="xg" -> "xg"
