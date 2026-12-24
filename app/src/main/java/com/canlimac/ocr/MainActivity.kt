@@ -39,21 +39,31 @@ class MainActivity : ComponentActivity() {
  }
  private fun parse(result:Text,w:Int,h:Int):JSONObject {
   val out=JSONObject(); val lines=result.textBlocks.flatMap{it.lines}.filter{ (it.boundingBox?.centerY() ?: 0)>h*0.035 }
-  val header=lines.filter{(it.boundingBox?.centerY() ?: h)<h*0.40}
-  val minutes=header.mapNotNull{Regex("""^\s*(\d{1,3})(?:\+\d{1,2})?['’′]\s*$""").matchEntire(it.text)?.groupValues?.get(1)?.toIntOrNull()}.filter{it in 0..130}.distinct()
-  val scores=header.mapNotNull{ l -> val b=l.boundingBox ?: return@mapNotNull null; if(abs(b.centerX()-w/2)>w*.20) return@mapNotNull null; Regex("""^\s*(\d{1,2})\s*[-–]\s*(\d{1,2})\s*$""").matchEntire(l.text)?.let{it.groupValues[1].toInt() to it.groupValues[2].toInt()} }.distinct()
-  if(minutes.size==1)out.put("minute",minutes[0]); if(scores.size==1 && minutes.size==1){out.put("homeScore",scores[0].first);out.put("awayScore",scores[0].second)}
+  val header=lines.filter{(it.boundingBox?.centerY() ?: h) in (h*.075).toInt()..(h*.24).toInt()}
+  fun norm(s:String)=java.text.Normalizer.normalize(s.lowercase(java.util.Locale.ROOT),java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").replace('ı','i')
+  val central=header.filter{abs((it.boundingBox?.centerX() ?: 0)-w/2)<w*.20}
+  val minutes=central.mapNotNull{l-> val t=norm(l.text).trim(); when {t in listOf("iy","i y","devre arasi","ilk yari") -> 45; else -> Regex("""^(\d{1,3})(?:\+\d{1,2})?['’′]$""").matchEntire(t)?.groupValues?.get(1)?.toIntOrNull()}}.filter{it in 0..130}.distinct()
+  val scores=central.mapNotNull{l->Regex("""^\s*(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*$""").matchEntire(l.text)?.let{Triple(it.groupValues[1].toInt(),it.groupValues[2].toInt(),l.boundingBox!!.centerY())}}
+  val score=scores.distinctBy{it.first to it.second}.singleOrNull()
+  if(minutes.size==1)out.put("minute",minutes[0])
+  if(score!=null){
+   out.put("homeScore",score.first);out.put("awayScore",score.second)
+   for(left in listOf(true,false)){
+    val names=header.filter{l->val b=l.boundingBox ?: return@filter false; abs(b.centerY()-score.third)<h*.027 && (if(left)b.centerX()<w*.32 else b.centerX()>w*.68) && l.text.any{it.isLetter()} && l.text==l.text.uppercase(java.util.Locale.ROOT)}
+    if(names.size==1)out.put(if(left)"homeTeam" else "awayTeam",names[0].text)
+   }
+  }
   val elements=lines.flatMap{it.elements}; val number=Regex("""^%?\s*\d+(?:[.,]\d+)?\s*%?$""")
   for(l in lines){
-   val t=l.text.lowercase(java.util.Locale("tr")); val key=when {
+   val t=norm(l.text); val key=when {
     (t.contains("duran top") && (t.contains("xg")||t.contains("beklenti"))) -> "setXg"
-    t.contains("duran top") || t.contains("açık oyun") || t.contains("penaltı") -> continue
+    t.contains("duran top") || t.contains("acik oyun") || t.contains("penaltı") -> continue
     t.contains("gol beklentisi") || t.trim()=="xg" -> "xg"
     t.contains("topla oynama") || t.contains("topa sahip") -> "poss"
-    t.contains("isabetli şut") -> "sot"
-    t.contains("toplam şut") -> "shots"
+    Regex("""\bisabetli\s+sut\b""").containsMatchIn(t) -> "sot"
+    Regex("""\btoplam\s+sut\b""").containsMatchIn(t) -> "shots"
     t.contains("korner") -> "cor"
-    t.contains("ceza sahası") && (t.contains("buluş")||t.contains("dokun")) -> "box"
+    t.contains("ceza sahasi") && (t.contains("bulus")||t.contains("dokun")) -> "box"
     else -> continue
    }; val b=l.boundingBox ?: continue
    val candidates=elements.filter{ e -> val r=e.boundingBox; r!=null && abs(r.centerY()-b.centerY())<=maxOf(b.height(),r.height())*.75 && number.matches(e.text.trim()) }
