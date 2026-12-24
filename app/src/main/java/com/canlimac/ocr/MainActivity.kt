@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
   val header=lines.filter{(it.boundingBox?.centerY() ?: h) in (h*.075).toInt()..(h*.24).toInt()}
   fun norm(s:String)=java.text.Normalizer.normalize(s.lowercase(java.util.Locale.ROOT),java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").replace('ı','i')
   val central=header.filter{abs((it.boundingBox?.centerX() ?: 0)-w/2)<w*.20}
-  val minutes=central.mapNotNull{l-> val t=norm(l.text).trim(); when {t in listOf("iy","i y","devre arasi","ilk yari") -> 45; else -> Regex("""^(\d{1,3})(?:\+\d{1,2})?['’′]$""").matchEntire(t)?.groupValues?.get(1)?.toIntOrNull()}}.filter{it in 0..130}.distinct()
+  val minutes=central.mapNotNull{l-> val t=norm(l.text).replace(Regex("""\b[5s][uü][t7]\b"""),"sut").trim(); when {t in listOf("iy","i y","devre arasi","ilk yari") -> 45; else -> Regex("""^(\d{1,3})(?:\+\d{1,2})?['’′]$""").matchEntire(t)?.groupValues?.get(1)?.toIntOrNull()}}.filter{it in 0..130}.distinct()
   val scores=central.mapNotNull{l->Regex("""^\s*(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*$""").matchEntire(l.text)?.let{Triple(it.groupValues[1].toInt(),it.groupValues[2].toInt(),l.boundingBox!!.centerY())}}
   val score=scores.distinctBy{it.first to it.second}.singleOrNull()
   if(minutes.size==1)out.put("minute",minutes[0])
@@ -60,14 +60,14 @@ class MainActivity : ComponentActivity() {
     t.contains("duran top") || t.contains("acik oyun") || t.contains("penaltı") -> continue
     t.contains("gol beklentisi") || t.trim()=="xg" -> "xg"
     t.contains("topla oynama") || t.contains("topa sahip") -> "poss"
-    Regex("""\bisabetli\s+sut\b""").containsMatchIn(t) -> "sot"
-    Regex("""\btoplam\s+sut\b""").containsMatchIn(t) -> "shots"
+    Regex("""\b[i1l]?sabetli\b""").containsMatchIn(t) && !t.contains("isabetsiz") -> "sot"
+    Regex("""\btoplam\b""").containsMatchIn(t) && (t.contains("sut") || t.trim().split(Regex("\\s+")).size<=4) -> "shots"
     t.contains("korner") -> "cor"
     t.contains("ceza sahasi") && (t.contains("bulus")||t.contains("dokun")) -> "box"
     else -> continue
    }; val b=l.boundingBox ?: continue
-   val candidates=elements.filter{ e -> val r=e.boundingBox; r!=null && abs(r.centerY()-b.centerY())<=maxOf(b.height(),r.height())*.75 && number.matches(e.text.trim()) }
-   fun side(left:Boolean):Double? { val es=candidates.filter{e-> val x=e.boundingBox!!.centerX(); if(left)x<w*.28 else x>w*.72 }; if(es.size!=1)return null; return es[0].text.replace("%","").trim().replace(',','.').toDoubleOrNull() }
+   val candidates=elements.filter{ e -> val r=e.boundingBox; r!=null && abs(r.centerY()-b.centerY())<=maxOf(b.height(),r.height())*1.15 && number.matches(e.text.trim()) }
+   fun side(left:Boolean):Double? { val es=candidates.filter{e-> val x=e.boundingBox!!.centerX(); if(left)x<w*.28 else x>w*.72 }; val sorted=es.sortedBy{abs(it.boundingBox!!.centerY()-b.centerY())}; if(sorted.isEmpty())return null; if(sorted.size>1 && abs(sorted[0].boundingBox!!.centerY()-b.centerY())==abs(sorted[1].boundingBox!!.centerY()-b.centerY()))return null; return sorted[0].text.replace("%","").trim().replace(',','.').toDoubleOrNull() }
    val x=side(true) ?: continue; val y=side(false) ?: continue
    if(key=="poss" && (x>100||y>100||abs(x+y-100)>2))continue
    if(key !in listOf("xg","setXg") && (x%1!=0.0||y%1!=0.0))continue
